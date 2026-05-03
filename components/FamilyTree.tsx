@@ -17,7 +17,7 @@ import TreeToolbar from "./TreeToolbar";
 
 import { buildAdjacencyLists, getFilteredTreeData } from "@/utils/treeHelpers";
 
-const DEFAULT_AUTO_COLLAPSE_LEVEL = 2;
+const DEFAULT_AUTO_COLLAPSE_LEVEL = 0;
 
 export default function FamilyTree({
   personsMap,
@@ -248,7 +248,7 @@ export default function FamilyTree({
               ))}
 
             {/* Expand/Collapse Toggle – centered on the row */}
-            {!hideExpandButtons && hasChildren && (
+            {hasChildren && (
               <div
                 role="button"
                 tabIndex={0}

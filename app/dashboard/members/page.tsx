@@ -2,7 +2,8 @@ import { DashboardProvider } from "@/components/DashboardContext";
 import DashboardViews from "@/components/DashboardViews";
 import MemberDetailModal from "@/components/MemberDetailModal";
 import ViewToggle from "@/components/ViewToggle";
-import { getProfile, getSupabase } from "@/utils/supabase/queries";
+import { Person, Relationship } from "@/types";
+import { fetchAllRows, getProfile, getSupabase } from "@/utils/supabase/queries";
 
 import { ViewMode } from "@/components/ViewToggle";
 
@@ -23,16 +24,21 @@ export default async function FamilyTreePage({ searchParams }: PageProps) {
   // we will fetch data here and pass it down as props.
   const supabase = await getSupabase();
 
-  const [personsRes, relsRes] = await Promise.all([
-    supabase
-      .from("persons")
-      .select("*")
-      .order("birth_year", { ascending: true, nullsFirst: false }),
-    supabase.from("relationships").select("*"),
+  const [rawPersons, relationships] = await Promise.all([
+    fetchAllRows<Person>(supabase, "persons", "*", {
+      orderBy: "id",
+    }),
+    fetchAllRows<Relationship>(supabase, "relationships", "*", {
+      orderBy: "id",
+    }),
   ]);
 
-  const persons = personsRes.data || [];
-  const relationships = relsRes.data || [];
+  const persons = [...rawPersons].sort((a, b) => {
+    const yearA = a.birth_year ?? Number.MAX_SAFE_INTEGER;
+    const yearB = b.birth_year ?? Number.MAX_SAFE_INTEGER;
+    if (yearA !== yearB) return yearA - yearB;
+    return a.full_name.localeCompare(b.full_name, "vi");
+  });
 
   // Prepare map and roots for tree views
   const personsMap = new Map();

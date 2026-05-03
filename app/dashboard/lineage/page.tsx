@@ -1,5 +1,6 @@
 import LineageManager from "@/components/LineageManager";
-import { getProfile, getSupabase } from "@/utils/supabase/queries";
+import { Person, Relationship } from "@/types";
+import { fetchAllRows, getProfile, getSupabase } from "@/utils/supabase/queries";
 import { redirect } from "next/navigation";
 
 export default async function LineagePage() {
@@ -11,16 +12,21 @@ export default async function LineagePage() {
 
   const supabase = await getSupabase();
 
-  const { data: personsData } = await supabase
-    .from("persons")
-    .select("*")
-    .order("birth_year", { ascending: true, nullsFirst: false });
-
-  const { data: relsData } = await supabase.from("relationships").select("*");
+  const [personsData, relsData] = await Promise.all([
+    fetchAllRows<Person>(supabase, "persons", "*", { orderBy: "id" }),
+    fetchAllRows<Relationship>(supabase, "relationships", "*", {
+      orderBy: "id",
+    }),
+  ]);
 
   // Identify "roots" - people with no parents
-  const persons = personsData || [];
-  const relationships = relsData || [];
+  const persons = [...personsData].sort((a, b) => {
+    const yearA = a.birth_year ?? Number.MAX_SAFE_INTEGER;
+    const yearB = b.birth_year ?? Number.MAX_SAFE_INTEGER;
+    if (yearA !== yearB) return yearA - yearB;
+    return a.full_name.localeCompare(b.full_name, "vi");
+  });
+  const relationships = relsData;
 
   return (
     <main className="flex-1 overflow-auto bg-stone-50/50 flex flex-col pt-8 relative w-full">

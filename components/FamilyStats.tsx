@@ -117,17 +117,49 @@ export default function FamilyStats({
 }: FamilyStatsProps) {
   const stats = useMemo(() => {
     const total = persons.length;
+    const personById = new Map(persons.map((p) => [p.id, p]));
 
     // Gender
     const male = persons.filter((p) => p.gender === "male").length;
     const female = persons.filter((p) => p.gender === "female").length;
 
-    // In-laws
+    // In-laws:
+    // Prefer explicit DB flag when present, but auto-infer from graph when flag is missing/wrong.
+    const hasParent = new Set<string>();
+    const inferredInLawIds = new Set<string>();
+
+    relationships.forEach((r) => {
+      if (r.type === "biological_child" || r.type === "adopted_child") {
+        // parent -> child
+        hasParent.add(r.person_b);
+      }
+    });
+
+    relationships.forEach((r) => {
+      if (r.type !== "marriage") return;
+
+      const a = personById.get(r.person_a);
+      const b = personById.get(r.person_b);
+      if (!a || !b) return;
+
+      const aHasParent = hasParent.has(a.id);
+      const bHasParent = hasParent.has(b.id);
+
+      if (aHasParent && !bHasParent) {
+        inferredInLawIds.add(b.id);
+      } else if (!aHasParent && bHasParent) {
+        inferredInLawIds.add(a.id);
+      }
+    });
+
+    const isInLaw = (person: Person) =>
+      person.is_in_law === true || inferredInLawIds.has(person.id);
+
     const daughtersInLaw = persons.filter(
-      (p) => p.is_in_law && p.gender === "female",
+      (p) => isInLaw(p) && p.gender === "female",
     ).length;
     const sonsInLaw = persons.filter(
-      (p) => p.is_in_law && p.gender === "male",
+      (p) => isInLaw(p) && p.gender === "male",
     ).length;
 
     // Deceased
