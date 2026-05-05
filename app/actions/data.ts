@@ -1,7 +1,7 @@
 "use server";
 
 import { Relationship } from "@/types";
-import { getIsAdmin, getSupabase } from "@/utils/supabase/queries";
+import { fetchAllRows, getIsAdmin, getSupabase } from "@/utils/supabase/queries";
 import { revalidatePath } from "next/cache";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -135,54 +135,85 @@ export async function exportData(
 
   const supabase = await getSupabase();
 
-  // Fetch ALL persons and relationships first to perform traversal in memory.
-  // This is safe since typical family trees are < 10,000 nodes, easily fitting in memory.
-  const { data: allPersons, error: personsError } = await supabase
-    .from("persons")
-    .select(
+  // Fetch paginated rows to avoid Supabase's default 1000-row select limit.
+  // This ensures export includes the full dataset (especially relationships).
+  let allPersons: PersonExport[] = [];
+  let allRels: RelationshipExport[] = [];
+  let allPrivateDetails: PersonDetailsPrivateExport[] = [];
+  let allCustomEvents: CustomEventExport[] = [];
+
+  try {
+    allPersons = await fetchAllRows<PersonExport>(
+      supabase,
+      "persons",
       "id, full_name, gender, birth_year, birth_month, birth_day, death_year, death_month, death_day, death_lunar_year, death_lunar_month, death_lunar_day, is_deceased, is_in_law, birth_order, generation, other_names, avatar_url, note, created_at, updated_at",
-    )
-    .order("created_at", { ascending: true });
-
-  if (personsError)
-    return { error: "Lỗi tải dữ liệu persons: " + personsError.message };
-
-  const { data: allRels, error: relationshipsError } = await supabase
-    .from("relationships")
-    .select("id, type, person_a, person_b, note, created_at, updated_at")
-    .order("created_at", { ascending: true });
-
-  if (relationshipsError)
+      {
+        orderBy: "created_at",
+      },
+    );
+  } catch (error: unknown) {
     return {
-      error: "Lỗi tải dữ liệu relationships: " + relationshipsError.message,
+      error:
+        "Lỗi tải dữ liệu persons: " +
+        (error instanceof Error ? error.message : "Lỗi không xác định"),
     };
+  }
 
-  const { data: allPrivateDetails, error: privateDetailsError } = await supabase
-    .from("person_details_private")
-    .select("person_id, phone_number, occupation, current_residence");
+  try {
+    allRels = await fetchAllRows<RelationshipExport>(
+      supabase,
+      "relationships",
+      "id, type, person_a, person_b, note, created_at, updated_at",
+      {
+        orderBy: "created_at",
+      },
+    );
+  } catch (error: unknown) {
+    return {
+      error:
+        "Lỗi tải dữ liệu relationships: " +
+        (error instanceof Error ? error.message : "Lỗi không xác định"),
+    };
+  }
 
-  if (privateDetailsError)
+  try {
+    allPrivateDetails = await fetchAllRows<PersonDetailsPrivateExport>(
+      supabase,
+      "person_details_private",
+      "person_id, phone_number, occupation, current_residence",
+      {
+        orderBy: "person_id",
+      },
+    );
+  } catch (error: unknown) {
     return {
       error:
         "Lỗi tải dữ liệu person_details_private: " +
-        privateDetailsError.message,
+        (error instanceof Error ? error.message : "Lỗi không xác định"),
     };
+  }
 
-  const { data: allCustomEvents, error: customEventsError } = await supabase
-    .from("custom_events")
-    .select("id, name, content, event_date, location, created_by")
-    .order("event_date", { ascending: true });
-
-  if (customEventsError)
+  try {
+    allCustomEvents = await fetchAllRows<CustomEventExport>(
+      supabase,
+      "custom_events",
+      "id, name, content, event_date, location, created_by",
+      {
+        orderBy: "event_date",
+      },
+    );
+  } catch (error: unknown) {
     return {
-      error: "Lỗi tải dữ liệu custom_events: " + customEventsError.message,
+      error:
+        "Lỗi tải dữ liệu custom_events: " +
+        (error instanceof Error ? error.message : "Lỗi không xác định"),
     };
+  }
 
-  let exportPersons = (allPersons ?? []) as PersonExport[];
-  let exportRels = (allRels ?? []) as RelationshipExport[];
-  let exportPrivateDetails = (allPrivateDetails ??
-    []) as PersonDetailsPrivateExport[];
-  const exportCustomEvents = (allCustomEvents ?? []) as CustomEventExport[];
+  let exportPersons = allPersons;
+  let exportRels = allRels;
+  let exportPrivateDetails = allPrivateDetails;
+  const exportCustomEvents = allCustomEvents;
 
   // If a root person is selected, filter the export to only their subtree
   if (exportRootId && exportPersons.some((p) => p.id === exportRootId)) {
